@@ -7,7 +7,7 @@ import 'package:share_plus/share_plus.dart';
 import '../core/constants/app_colors.dart';
 import '../models/models.dart';
 import '../services/api_service.dart';
-import 'privacy_and_permissions_screen.dart';
+import 'institutional_info_screen.dart';
 
 class InstitutionalSettingsView extends StatefulWidget {
   final Docente docente;
@@ -304,7 +304,7 @@ class _InstitutionalSettingsViewState extends State<InstitutionalSettingsView> {
         ),
         const SizedBox(height: 18),
         Text(
-          'PRIVACIDAD',
+          'PRIVACIDAD E INFORMACIÓN',
           style: Theme.of(context).textTheme.labelLarge?.copyWith(
                 color: colors.primary,
                 fontWeight: FontWeight.bold,
@@ -312,20 +312,59 @@ class _InstitutionalSettingsViewState extends State<InstitutionalSettingsView> {
         ),
         const SizedBox(height: 8),
         Card(
-          child: ListTile(
-            leading: FaIcon(
-              FontAwesomeIcons.shieldHalved,
-              color: colors.primary,
-              size: 19,
-            ),
-            title: const Text('Privacidad y permisos'),
-            subtitle: const Text('Datos utilizados y permisos de AsisTech'),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(
-                builder: (_) => const PrivacyAndPermissionsScreen(),
+          child: Column(
+            children: [
+              ListTile(
+                leading: Icon(
+                  Icons.privacy_tip_outlined,
+                  color: colors.primary,
+                ),
+                title: const Text('Política de privacidad'),
+                subtitle: const Text('Tratamiento y protección de datos'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => const InstitutionalInfoScreen(
+                      type: InstitutionalInfoType.privacyPolicy,
+                    ),
+                  ),
+                ),
               ),
-            ),
+              Divider(height: 1, color: colors.outlineVariant),
+              ListTile(
+                leading: Icon(
+                  Icons.description_outlined,
+                  color: colors.primary,
+                ),
+                title: const Text('Términos de uso'),
+                subtitle: const Text('Condiciones de acceso y uso de la app'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => const InstitutionalInfoScreen(
+                      type: InstitutionalInfoType.termsOfUse,
+                    ),
+                  ),
+                ),
+              ),
+              Divider(height: 1, color: colors.outlineVariant),
+              ListTile(
+                leading: Icon(
+                  Icons.info_outline,
+                  color: colors.primary,
+                ),
+                title: const Text('Sobre nosotros'),
+                subtitle: const Text('Información del proyecto y equipo'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => const InstitutionalInfoScreen(
+                      type: InstitutionalInfoType.aboutUs,
+                    ),
+                  ),
+                ),
+              ),
+            ],
           ),
         ),
         const SizedBox(height: 18),
