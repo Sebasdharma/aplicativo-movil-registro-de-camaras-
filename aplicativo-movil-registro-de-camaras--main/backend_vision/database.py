@@ -601,7 +601,6 @@ def _guardar_periodo(
         """
         + (
             " WHERE asistencia_periodos.metodo_registro != 'Manual-Docente'"
-            " OR asistencia_periodos.estado = 'Ausente'"
             if preservar_manual
             else ""
         )
@@ -891,8 +890,19 @@ def registrar_asistencia_db(
         es_escaneo_facial = "facial" in metodo.casefold()
         if es_escaneo_facial:
             periodo_actual = _periodo_actual(periodos, ahora)
-            if periodo_actual is None:
-                periodo_actual = periodos[-1] if periodos else {"indice": 1, "bloque": 1, "inicio": "10:00", "fin": "13:00"}
+            if es_materia_unica:
+                if periodo_actual is None:
+                    periodo_actual = periodos[0]
+            else:
+                if periodo_actual is None:
+                    raise ValueError(
+                        "El registro facial solo está habilitado dentro de la hora lectiva programada."
+                    )
+                inicio_periodo = _periodo_datetime(fecha, periodo_actual["inicio"])
+                if ahora > inicio_periodo + timedelta(minutes=10):
+                    raise ValueError(
+                        "El escaneo facial solo está permitido durante los primeros 10 minutos de cada hora lectiva."
+                    )
             estado = "Presente"
             periodos_a_marcar = [periodo_actual]
         else:
@@ -952,9 +962,9 @@ def obtener_resumen_asistencia(materia_id=1, fecha=None):
             "SELECT horario FROM materias WHERE id = ?",
             (materia_id,),
         ).fetchone()
-        periodos = obtener_periodos_lectivos(
-            materia["horario"] if materia else "", fecha
-        )
+        horario_raw = materia["horario"] if materia else ""
+        es_materia_unica = "unica" in _normalizar_texto(horario_raw)
+        periodos = obtener_periodos_lectivos(horario_raw, fecha)
         estudiantes = cursor.execute(
             """
             SELECT e.id, e.codigo_estudiantil, e.nombre_completo,
@@ -989,10 +999,14 @@ def obtener_resumen_asistencia(materia_id=1, fecha=None):
                 detalle["estudiante_id"], {}
             )[detalle["periodo_indice"]] = detalle
 
-        periodos_vencidos = [
-            p for p in periodos
-            if ahora > _periodo_datetime(fecha, p["inicio"]) + timedelta(minutes=10)
-        ]
+        periodos_vencidos = (
+            []
+            if es_materia_unica
+            else [
+                p for p in periodos
+                if ahora > _periodo_datetime(fecha, p["inicio"]) + timedelta(minutes=10)
+            ]
+        )
         if periodos_vencidos:
             cambios = False
             for row in estudiantes:

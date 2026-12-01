@@ -87,7 +87,7 @@
         <!-- Indicador de Enlace en vivo -->
         <div id="live-indicator-pill" class="hidden sm:flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200">
           <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-          <span>En vivo (2s)</span>
+          <span id="live-sync-label">En vivo (2s)</span>
         </div>
 
         <!-- Botón para alternar a Herramientas avanzadas (Cámara / Diagnóstico) -->
@@ -353,9 +353,18 @@
   <!-- SCRIPT LÓGICO COMPLETO Y REACTIVO                                    -->
   <!-- ===================================================================== -->
   <script>
+    // HELPER DE FECHA LOCAL (Evita desfase UTC después de las 19:00 en Ecuador)
+    function getLocalDateIso() {
+      const now = new Date();
+      const y = now.getFullYear();
+      const m = String(now.getMonth() + 1).padStart(2, '0');
+      const d = String(now.getDate()).padStart(2, '0');
+      return `${y}-${m}-${d}`;
+    }
+
     // ESTADO GLOBAL DE LA APLICACIÓN
     let currentMateriaId = 1;
-    let selectedDate = new Date().toISOString().split('T')[0];
+    let selectedDate = getLocalDateIso();
     let materiasList = [];
     let studentsCache = [];
     let isPollingActive = true;
@@ -471,7 +480,7 @@
         let formatted = dateObj.toLocaleDateString('es-EC', options);
         document.getElementById('formatted-date-display').innerText = formatted;
 
-        const todayIso = new Date().toISOString().split('T')[0];
+        const todayIso = getLocalDateIso();
         const relLabel = document.getElementById('date-label-relative');
         if (isoDateString === todayIso) {
           relLabel.innerText = 'Hoy';
@@ -577,7 +586,10 @@
       }
 
       try {
-        const res = await fetch(`/api/asistencia/resumen?materia_id=${currentMateriaId}&fecha=${selectedDate}`);
+        const res = await fetch(
+          `/api/asistencia/resumen?materia_id=${currentMateriaId}&fecha=${selectedDate}`,
+          { cache: 'no-store' }
+        );
         const data = await res.json();
 
         if (!Array.isArray(data)) {
@@ -589,6 +601,11 @@
         updateStatistics(data);
 
         document.getElementById('student-count-display').innerText = data.length;
+        const syncLabel = document.getElementById('live-sync-label');
+        if (syncLabel) {
+          const ahora = new Date().toLocaleTimeString('es-EC', { hour12: false });
+          syncLabel.innerText = `En vivo (2s) · ${ahora}`;
+        }
 
       } catch (err) {
         if (!silent) {
@@ -607,6 +624,14 @@
       }
     }
 
+    function formatPeriodMeta(p) {
+      const hora = p.hora && p.hora !== '--:--:--' ? p.hora : '';
+      const metodo = p.metodo && p.metodo !== 'No registrado' ? p.metodo : '';
+      if (hora && metodo) return `${hora} · ${metodo}`;
+      if (metodo) return metodo;
+      return 'Sin registro';
+    }
+
     // RENDERIZADO REACTIVO DE TARJETAS DE ESTUDIANTES
     function renderStudentCards(students, isSilentRefresh) {
       const container = document.getElementById('students-cards-container');
@@ -621,9 +646,13 @@
         return;
       }
 
-      // Si es actualización silenciosa y las tarjetas ya existen, actualizamos los valores sin destruir el DOM
+      // Si es actualización silenciosa y las tarjetas/periodos coinciden, actualizamos sin destruir el DOM
       const existingCards = container.querySelectorAll('.student-card');
-      if (isSilentRefresh && existingCards.length === students.length) {
+      const expectedPeriodCount = (students[0].periodos || []).length;
+      const actualPeriodCount = existingCards.length > 0
+        ? existingCards[0].querySelectorAll('.period-slot').length
+        : -1;
+      if (isSilentRefresh && existingCards.length === students.length && actualPeriodCount === expectedPeriodCount) {
         students.forEach(student => {
           const card = document.getElementById(`student-card-${student.id}`);
           if (!card) return;
@@ -644,20 +673,23 @@
             }
           }
 
-          // 2. Actualizar periodos individuales (selects y etiquetas)
+          // 2. Actualizar periodos individuales (selects y metadatos de hora/método)
           (student.periodos || []).forEach(p => {
             const selectEl = document.getElementById(`select-p-${student.id}-${p.indice}`);
             if (selectEl && document.activeElement !== selectEl) {
               const currentSelectVal = selectEl.value;
               if (currentSelectVal !== p.estado) {
                 selectEl.value = p.estado;
-                // Efecto de actualización en el periodo
                 const slot = selectEl.closest('.period-slot');
                 if (slot) {
                   slot.classList.add('bg-emerald-50');
                   setTimeout(() => slot.classList.remove('bg-emerald-50'), 1500);
                 }
               }
+            }
+            const metaEl = document.getElementById(`meta-p-${student.id}-${p.indice}`);
+            if (metaEl) {
+              metaEl.innerText = formatPeriodMeta(p);
             }
           });
         });
@@ -670,6 +702,7 @@
         const initials = getInitials(student.nombre_completo);
         const overallStatus = student.estado_general || student.estado || 'Pendiente';
         const badgeClass = getBadgeClass(overallStatus);
+        const periodos = student.periodos || [];
 
         html += `
           <div id="student-card-${student.id}" class="student-card bg-white border border-slate-200/90 rounded-2xl p-4 sm:p-5 shadow-xs hover:border-slate-300 transition duration-150">
@@ -703,32 +736,41 @@
             <div class="grid grid-cols-1 md:grid-cols-2 gap-3 pt-3.5">
         `;
 
-        (student.periodos || []).forEach(p => {
+        if (periodos.length === 0) {
           html += `
-            <div class="period-slot bg-slate-50/70 border border-slate-100 rounded-xl p-3 flex items-center justify-between gap-2.5 transition">
-              <div>
-                <div class="text-xs font-bold text-slate-800">Hora ${p.indice}</div>
-                <div class="text-[11px] text-slate-500 font-mono mt-0.5">${p.inicio} – ${p.fin}</div>
-              </div>
-
-              <div class="flex items-center gap-2">
-                <!-- Select de Estado -->
-                <select id="select-p-${student.id}-${p.indice}" class="bg-white border border-slate-200 rounded-lg text-xs font-semibold text-slate-800 px-3 py-1.5 focus:ring-2 focus:ring-emerald-600 focus:border-transparent outline-hidden shadow-2xs">
-                  <option value="Ausente" ${p.estado === 'Ausente' ? 'selected' : ''}>Ausente</option>
-                  <option value="Presente" ${p.estado === 'Presente' ? 'selected' : ''}>Presente</option>
-                  <option value="Atrasado" ${p.estado === 'Atrasado' ? 'selected' : ''}>Atrasado</option>
-                  <option value="Justificado" ${p.estado === 'Justificado' ? 'selected' : ''}>Justificado</option>
-                  <option value="Pendiente" ${p.estado === 'Pendiente' ? 'selected' : ''}>Pendiente</option>
-                </select>
-
-                <!-- Botón Guardar Verde -->
-                <button onclick="guardarAsistenciaPeriodo(${student.id}, ${p.indice}, this)" class="btn-guardar bg-[#005a36] hover:bg-[#00482b] active:scale-95 text-white text-xs font-semibold px-3.5 py-1.5 rounded-lg shadow-2xs transition flex items-center gap-1 shrink-0">
-                  <span>Guardar</span>
-                </button>
-              </div>
+            <div class="md:col-span-2 bg-slate-50 border border-dashed border-slate-200 rounded-xl p-3 text-xs text-slate-500 text-center">
+              Esta asignatura no tiene horas lectivas programadas para la fecha seleccionada.
             </div>
           `;
-        });
+        } else {
+          periodos.forEach(p => {
+            html += `
+              <div class="period-slot bg-slate-50/70 border border-slate-100 rounded-xl p-3 flex items-center justify-between gap-2.5 transition">
+                <div>
+                  <div class="text-xs font-bold text-slate-800">Hora ${p.indice}</div>
+                  <div class="text-[11px] text-slate-500 font-mono mt-0.5">${p.inicio} – ${p.fin}</div>
+                  <div id="meta-p-${student.id}-${p.indice}" class="text-[10px] text-slate-400 mt-0.5">${formatPeriodMeta(p)}</div>
+                </div>
+
+                <div class="flex items-center gap-2">
+                  <!-- Select de Estado -->
+                  <select id="select-p-${student.id}-${p.indice}" class="bg-white border border-slate-200 rounded-lg text-xs font-semibold text-slate-800 px-3 py-1.5 focus:ring-2 focus:ring-emerald-600 focus:border-transparent outline-hidden shadow-2xs">
+                    <option value="Ausente" ${p.estado === 'Ausente' ? 'selected' : ''}>Ausente</option>
+                    <option value="Presente" ${p.estado === 'Presente' ? 'selected' : ''}>Presente</option>
+                    <option value="Atrasado" ${p.estado === 'Atrasado' ? 'selected' : ''}>Atrasado</option>
+                    <option value="Justificado" ${p.estado === 'Justificado' ? 'selected' : ''}>Justificado</option>
+                    <option value="Pendiente" ${p.estado === 'Pendiente' ? 'selected' : ''}>Pendiente</option>
+                  </select>
+
+                  <!-- Botón Guardar Verde -->
+                  <button onclick="guardarAsistenciaPeriodo(${student.id}, ${p.indice}, this)" class="btn-guardar bg-[#005a36] hover:bg-[#00482b] active:scale-95 text-white text-xs font-semibold px-3.5 py-1.5 rounded-lg shadow-2xs transition flex items-center gap-1 shrink-0">
+                    <span>Guardar</span>
+                  </button>
+                </div>
+              </div>
+            `;
+          });
+        }
 
         html += `
             </div>
@@ -783,19 +825,29 @@
           const student = studentsCache.find(s => s.id === studentId);
           if (student) {
             const p = (student.periodos || []).find(p => p.indice === periodoIndice);
-            if (p) p.estado = nuevoEstado;
+            if (p) {
+              p.estado = nuevoEstado;
+              p.hora = result.hora || p.hora;
+              p.metodo = result.metodo || 'Manual-Docente';
+              const metaEl = document.getElementById(`meta-p-${studentId}-${periodoIndice}`);
+              if (metaEl) metaEl.innerText = formatPeriodMeta(p);
+            }
 
             // Recomputar estado general
             const estados = (student.periodos || []).map(p => p.estado).filter(e => e !== 'Pendiente');
+            const tieneAsistencia = estados.some(e => ['Presente', 'Atrasado', 'Justificado'].includes(e));
+            const tieneFalta = estados.includes('Ausente');
             let nuevoGeneral = 'Pendiente';
-            if (estados.includes('Presente') && estados.includes('Ausente')) {
+            if (tieneAsistencia && tieneFalta) {
               nuevoGeneral = 'Parcial';
             } else if (estados.includes('Presente')) {
               nuevoGeneral = 'Presente';
-            } else if (estados.includes('Ausente')) {
-              nuevoGeneral = 'Ausente';
             } else if (estados.includes('Atrasado')) {
               nuevoGeneral = 'Atrasado';
+            } else if (estados.includes('Justificado')) {
+              nuevoGeneral = 'Justificado';
+            } else if (tieneFalta) {
+              nuevoGeneral = 'Ausente';
             }
             student.estado_general = nuevoGeneral;
 
@@ -839,7 +891,7 @@
 
       students.forEach(s => {
         (s.periodos || []).forEach(p => {
-          if (p.estado === 'Presente') presentes++;
+          if (p.estado === 'Presente' || p.estado === 'Justificado') presentes++;
           else if (p.estado === 'Ausente') ausentes++;
           else if (p.estado === 'Atrasado') atrasados++;
           else pendientes++;
