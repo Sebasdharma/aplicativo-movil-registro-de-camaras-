@@ -893,6 +893,7 @@ def registrar_asistencia_db(
             if es_materia_unica:
                 if periodo_actual is None:
                     periodo_actual = periodos[0]
+                periodos_a_marcar = [periodo_actual]
             else:
                 if periodo_actual is None:
                     raise ValueError(
@@ -903,8 +904,12 @@ def registrar_asistencia_db(
                     raise ValueError(
                         "El escaneo facial solo está permitido durante los primeros 10 minutos de cada hora lectiva."
                     )
+                periodos_a_marcar = [
+                    periodo for periodo in periodos
+                    if periodo["bloque"] == periodo_actual["bloque"]
+                    and periodo["indice"] >= periodo_actual["indice"]
+                ]
             estado = "Presente"
-            periodos_a_marcar = [periodo_actual]
         else:
             if periodo_indice is None:
                 periodo_actual = _periodo_actual(periodos, ahora)

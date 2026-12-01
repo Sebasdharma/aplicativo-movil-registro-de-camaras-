@@ -187,7 +187,7 @@ class MateriaEnrollmentTests(unittest.TestCase):
         self.assertTrue(estado_por_codigo["ACTIVE-001"])
         self.assertFalse(estado_por_codigo["INACTIVE-001"])
 
-    def test_facial_scan_in_first_hour_marks_only_the_current_hour(self):
+    def test_facial_scan_in_first_hour_marks_all_remaining_hours_of_block(self):
         with patch.object(database, "datetime", wraps=datetime) as clock:
             clock.now.return_value = datetime(2026, 10, 27, 10, 5, 0)
             result = database.registrar_asistencia_db(
@@ -196,11 +196,11 @@ class MateriaEnrollmentTests(unittest.TestCase):
                 metodo="Facial-Telefono",
             )
 
-        self.assertEqual(result["periodos_registrados"], [1])
+        self.assertEqual(result["periodos_registrados"], [1, 2, 3])
         summary = self._resumen_en(datetime(2026, 10, 27, 10, 5, 0))
         self.assertEqual(
             [period["estado"] for period in summary[0]["periodos"]],
-            ["Presente", "Pendiente", "Pendiente"],
+            ["Presente", "Presente", "Presente"],
         )
 
     def test_facial_scan_at_exactly_ten_minutes_is_allowed(self):
@@ -212,11 +212,11 @@ class MateriaEnrollmentTests(unittest.TestCase):
                 metodo="Facial-Telefono",
             )
 
-        self.assertEqual(result["periodos_registrados"], [1])
+        self.assertEqual(result["periodos_registrados"], [1, 2, 3])
         summary = self._resumen_en(datetime(2026, 10, 27, 10, 10, 0))
         self.assertEqual(
             [period["estado"] for period in summary[0]["periodos"]],
-            ["Presente", "Pendiente", "Pendiente"],
+            ["Presente", "Presente", "Presente"],
         )
 
     def test_facial_scan_after_first_ten_minutes_keeps_only_current_hour_absent(self):
@@ -271,7 +271,7 @@ class MateriaEnrollmentTests(unittest.TestCase):
             ["Pendiente", "Pendiente", "Pendiente"],
         )
 
-    def test_facial_scan_in_second_hour_preserves_first_hour_absence(self):
+    def test_facial_scan_in_second_hour_marks_second_and_third_preserves_first_absence(self):
         with patch.object(database, "datetime", wraps=datetime) as clock:
             clock.now.return_value = datetime(2026, 10, 27, 11, 5, 0)
             result = database.registrar_asistencia_db(
@@ -280,11 +280,27 @@ class MateriaEnrollmentTests(unittest.TestCase):
                 metodo="Facial-Telefono",
             )
 
-        self.assertEqual(result["periodos_registrados"], [2])
+        self.assertEqual(result["periodos_registrados"], [2, 3])
         summary = self._resumen_en(datetime(2026, 10, 27, 11, 5, 0))
         self.assertEqual(
             [period["estado"] for period in summary[0]["periodos"]],
-            ["Ausente", "Presente", "Pendiente"],
+            ["Ausente", "Presente", "Presente"],
+        )
+
+    def test_facial_scan_in_third_hour_marks_only_third_and_preserves_prior_absences(self):
+        with patch.object(database, "datetime", wraps=datetime) as clock:
+            clock.now.return_value = datetime(2026, 10, 27, 12, 5, 0)
+            result = database.registrar_asistencia_db(
+                self.student_one,
+                1,
+                metodo="Facial-Telefono",
+            )
+
+        self.assertEqual(result["periodos_registrados"], [3])
+        summary = self._resumen_en(datetime(2026, 10, 27, 12, 5, 0))
+        self.assertEqual(
+            [period["estado"] for period in summary[0]["periodos"]],
+            ["Ausente", "Ausente", "Presente"],
         )
 
     def test_manual_period_change_is_not_overwritten_by_later_facial_frames(self):
@@ -313,7 +329,7 @@ class MateriaEnrollmentTests(unittest.TestCase):
         summary = self._resumen_en(datetime(2026, 10, 27, 10, 7, 0))
         self.assertEqual(
             [period["estado"] for period in summary[0]["periodos"]],
-            ["Presente", "Ausente", "Pendiente"],
+            ["Presente", "Ausente", "Presente"],
         )
 
     def test_summary_marks_only_the_elapsed_hour_absent_after_its_grace_period(self):
