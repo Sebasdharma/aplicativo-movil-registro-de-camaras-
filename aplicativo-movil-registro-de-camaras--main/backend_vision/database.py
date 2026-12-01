@@ -576,6 +576,7 @@ def _guardar_periodo(
     metodo,
     solo_si_no_existe=False,
     preservar_manual=False,
+    sobrescribir_ausente=False,
 ):
     sql = (
         """
@@ -585,8 +586,7 @@ def _guardar_periodo(
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """
         if solo_si_no_existe
-        else
-        """
+        else """
         INSERT INTO asistencia_periodos (
             estudiante_id, materia_id, fecha, periodo_indice, bloque_indice,
             inicio, fin, estado, hora, metodo_registro
@@ -600,7 +600,13 @@ def _guardar_periodo(
                       metodo_registro = excluded.metodo_registro
         """
         + (
-            " WHERE asistencia_periodos.metodo_registro != 'Manual-Docente'"
+            " WHERE (asistencia_periodos.metodo_registro != 'Manual-Docente'"
+            + (
+                " OR asistencia_periodos.estado = 'Ausente'"
+                if sobrescribir_ausente
+                else ""
+            )
+            + ")"
             if preservar_manual
             else ""
         )
@@ -934,6 +940,10 @@ def registrar_asistencia_db(
                 hora if estado != "Ausente" else "--:--:--",
                 metodo,
                 preservar_manual=es_escaneo_facial,
+                sobrescribir_ausente=(
+                    es_escaneo_facial
+                    and periodo["indice"] == periodo_actual["indice"]
+                ),
             )
         _sincronizar_asistencia_legacy(
             cursor, estudiante_id, materia_id, fecha, hora, metodo, dispositivo_id
