@@ -4,6 +4,7 @@ import re
 import threading
 import time
 from flask import Blueprint, jsonify, render_template, request
+from database import obtener_materia_en_ventana_asistencia
 import runtime
 from runtime import (
     TABLET_CAMERA_TIMEOUT_SECONDS, face_engine, tablet_cameras,
@@ -99,6 +100,12 @@ def api_tablet_camera_heartbeat():
         return jsonify({"status": "ok", "command": None})
 
     now = time.monotonic()
+    ventana_activa = obtener_materia_en_ventana_asistencia()
+    window_key = (
+        f"{ventana_activa['id']}:{ventana_activa['periodo_indice']}:{ventana_activa['inicio']}"
+        if ventana_activa
+        else None
+    )
     with tablet_cameras_lock:
         camera = tablet_cameras.get(tablet_id)
         if camera is None:
@@ -108,6 +115,9 @@ def api_tablet_camera_heartbeat():
                 "activa": activa,
                 "command": None,
                 "resultado": None,
+                "auto_activa": False,
+                "auto_materia_id": None,
+                "manual_stopped_window": None,
             }
             tablet_cameras[tablet_id] = camera
         camera["nombre"] = nombre.strip()
@@ -115,6 +125,32 @@ def api_tablet_camera_heartbeat():
         camera["activa"] = activa
         command = camera["command"]
         camera["command"] = None
+
+        if command is None:
+            if ventana_activa is not None:
+                if (
+                    camera.get("manual_stopped_window") != window_key
+                    and (
+                        not activa
+                        or camera.get("auto_materia_id") != ventana_activa["id"]
+                    )
+                ):
+                    command = {
+                        "action": "iniciar",
+                        "materia_id": ventana_activa["id"],
+                    }
+                    camera["auto_activa"] = True
+                    camera["auto_materia_id"] = ventana_activa["id"]
+            else:
+                camera["manual_stopped_window"] = None
+                if camera.get("auto_activa"):
+                    if activa:
+                        command = {
+                            "action": "detener",
+                            "materia_id": None,
+                        }
+                    camera["auto_activa"] = False
+                    camera["auto_materia_id"] = None
 
     return jsonify({"status": "ok", "command": command})
 
@@ -206,6 +242,17 @@ def api_tablet_camera_command():
             "action": action,
             "materia_id": materia_id,
         }
+        camera["auto_activa"] = False
+        camera["auto_materia_id"] = None
+        if action == "detener":
+            ventana_activa = obtener_materia_en_ventana_asistencia()
+            camera["manual_stopped_window"] = (
+                f"{ventana_activa['id']}:{ventana_activa['periodo_indice']}:{ventana_activa['inicio']}"
+                if ventana_activa
+                else None
+            )
+        else:
+            camera["manual_stopped_window"] = None
 
     return jsonify({
         "status": "ok",

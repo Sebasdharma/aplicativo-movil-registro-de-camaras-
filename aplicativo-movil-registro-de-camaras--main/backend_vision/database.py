@@ -796,6 +796,47 @@ def aplicar_ausencias_programadas(ahora=None):
         conn.close()
 
 
+def obtener_materia_en_ventana_asistencia(ahora=None):
+    """
+    Retorna la materia programada cuya hora de clase esté dentro de su ventana
+    de asistencia automática (primeros 10 minutos desde el inicio del periodo).
+    Excluye materias de prueba ('unica').
+    """
+    ahora = ahora or datetime.now()
+    fecha = ahora.strftime("%Y-%m-%d")
+    conn = get_db()
+    cursor = conn.cursor()
+    try:
+        materias = cursor.execute(
+            """
+            SELECT id, codigo_materia, nombre_materia, horario
+            FROM materias
+            WHERE activo = 1
+            ORDER BY id ASC
+            """
+        ).fetchall()
+        for materia in materias:
+            horario_txt = _normalizar_texto(materia["horario"] or "")
+            if "unica" in horario_txt:
+                continue
+            periodos = obtener_periodos_lectivos(materia["horario"], fecha)
+            for periodo in periodos:
+                inicio = _periodo_datetime(fecha, periodo["inicio"])
+                limite = inicio + timedelta(minutes=10)
+                if inicio <= ahora <= limite:
+                    return {
+                        "id": materia["id"],
+                        "codigo_materia": materia["codigo_materia"],
+                        "nombre_materia": materia["nombre_materia"],
+                        "periodo_indice": periodo["indice"],
+                        "inicio": periodo["inicio"],
+                        "fin": periodo["fin"],
+                    }
+        return None
+    finally:
+        conn.close()
+
+
 def _migrar_asistencia_legacy(
     cursor, estudiante_id, materia_id, fecha, periodos
 ):
