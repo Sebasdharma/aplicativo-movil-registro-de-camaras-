@@ -815,21 +815,9 @@ def obtener_materia_en_ventana_asistencia(ahora=None):
             ORDER BY id ASC
             """
         ).fetchall()
-        materia_prueba = None
         for materia in materias:
             horario_txt = _normalizar_texto(materia["horario"] or "")
             if "unica" in horario_txt:
-                if materia_prueba is None:
-                    periodos_prueba = obtener_periodos_lectivos(materia["horario"], fecha)
-                    if periodos_prueba:
-                        materia_prueba = {
-                            "id": materia["id"],
-                            "codigo_materia": materia["codigo_materia"],
-                            "nombre_materia": materia["nombre_materia"],
-                            "periodo_indice": periodos_prueba[0]["indice"],
-                            "inicio": periodos_prueba[0]["inicio"],
-                            "fin": periodos_prueba[0]["fin"],
-                        }
                 continue
             periodos = obtener_periodos_lectivos(materia["horario"], fecha)
             for periodo in periodos:
@@ -844,7 +832,7 @@ def obtener_materia_en_ventana_asistencia(ahora=None):
                         "inicio": periodo["inicio"],
                         "fin": periodo["fin"],
                     }
-        return materia_prueba
+        return None
     finally:
         conn.close()
 
